@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Guess the Order</title>
+<style>
+  :root {
+    --bg: #0f1226;
+    --panel: #1a1f3a;
+    --tile: #262d52;
+    --tile-hover: #323a6b;
+    --accent: #5b8cff;
+    --good: #34d399;
+    --mark: #fbbf24;
+    --text: #e7e9f5;
+    --muted: #9aa0c4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #1c2350, var(--bg));
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 48px;
+  }
+  h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: 0.5px; }
+  .subtitle { color: var(--muted); margin: 0 0 20px; text-align: center; max-width: 560px; }
+
+  .scoreboard {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 18px;
+  }
+  .stat {
+    background: var(--panel);
+    border: 1px solid #2c3463;
+    border-radius: 12px;
+    padding: 10px 18px;
+    text-align: center;
+    min-width: 92px;
+  }
+  .stat .num { font-size: 24px; font-weight: 700; }
+  .stat .label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+  #correctStat .num { color: var(--good); }
+
+  .controls { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; justify-content: center; }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid #3a4378;
+    background: var(--tile);
+    color: var(--text);
+    padding: 9px 16px;
+    border-radius: 10px;
+    transition: background 0.15s, transform 0.05s;
+  }
+  button:hover { background: var(--tile-hover); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #08102b; font-weight: 600; }
+  button.primary:hover { background: #74a0ff; }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    width: min(640px, 100%);
+  }
+  @media (max-width: 480px) {
+    .board { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  }
+
+  .tile {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    background: var(--tile);
+    border: 2px solid transparent;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(26px, 7vw, 40px);
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+    transition: transform 0.12s, background 0.15s, border-color 0.15s;
+  }
+  .tile:active { cursor: grabbing; }
+  .tile:hover { background: var(--tile-hover); }
+  .tile .slot-no {
+    position: absolute;
+    top: 5px;
+    left: 7px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .tile.dragging {
+    opacity: 0.3;
+    border-color: var(--accent);
+  }
+  .tile.drop-target {
+    border-color: var(--accent);
+    transform: scale(1.06);
+    box-shadow: 0 0 0 4px rgba(91,140,255,0.18);
+  }
+  .tile.locked-target { cursor: not-allowed; }
+  .drag-ghost {
+    position: fixed;
+    z-index: 1000;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--tile-hover);
+    border: 2px solid var(--accent);
+    border-radius: 14px;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+    transform: translate(-50%, -50%) scale(1.08);
+    opacity: 0.95;
+  }
+  .tile.marked {
+    border-color: var(--mark);
+    background: linear-gradient(180deg, rgba(251,191,36,0.16), var(--tile));
+  }
+  .tile.just-swapped { animation: pop 0.3s ease; }
+  @keyframes pop {
+    0% { transform: scale(0.85); }
+    60% { transform: scale(1.08); }
+    100% { transform: scale(1); }
+  }
+  .mark-btn {
+    position: absolute;
+    bottom: 5px;
+    right: 6px;
+    font-size: 14px;
+    line-height: 1;
+    padding: 3px 5px;
+    border-radius: 7px;
+    background: rgba(0,0,0,0.25);
+    border: 1px solid transparent;
+    opacity: 0.55;
+  }
+  .tile:hover .mark-btn { opacity: 1; }
+  .tile.marked .mark-btn { opacity: 1; color: var(--mark); border-color: var(--mark); }
+
+  .hint { color: var(--muted); font-size: 13px; margin-top: 16px; text-align: center; max-width: 560px; }
+
+  .banner {
+    margin-top: 18px;
+    padding: 14px 22px;
+    border-radius: 12px;
+    background: var(--good);
+    color: #04261b;
+    font-weight: 700;
+    font-size: 18px;
+    display: none;
+  }
+  .banner.show { display: block; animation: pop 0.4s ease; }
+</style>
+</head>
+<body>
+  <h1>🔀 Guess the Order</h1>
+  <p class="subtitle">
+    Every item has a secret correct slot. None start in the right place.
+    Swap two items to discover where they belong — the counter tells you how many are correct.
+    Get all 20 right to win!
+  </p>
+
+  <div class="scoreboard">
+    <div class="stat" id="correctStat"><div class="num" id="correctCount">0</div><div class="label">Correct</div></div>
+    <div class="stat"><div class="num" id="totalCount">20</div><div class="label">Total</div></div>
+    <div class="stat"><div class="num" id="swapCount">0</div><div class="label">Swaps</div></div>
+    <div class="stat"><div class="num" id="markCount">0</div><div class="label">Marked</div></div>
+  </div>
+
+  <div class="controls">
+    <button class="primary" id="newGameBtn">New Game</button>
+    <button id="clearMarksBtn">Clear Marks</button>
+  </div>
+
+  <div class="board" id="board"></div>
+
+  <div class="banner" id="banner">🎉 Solved! All 20 items are in the right place.</div>
+
+  <p class="hint">
+    Drag an item onto another to swap them.
+    Click the ✓ in a tile's corner to mark it as one you believe is correct (marked tiles are locked and can't be dragged or dropped onto).
+  </p>
+
+<script>
+(function () {
+  const ITEMS = ["🍎","🍌","🍇","🍊","🍓","🍑","🍒","🥝","🍍","🥥",
+                 "🐶","🐱","🦊","🐼","🐨","🦁","🐸","🐙","🦄","🐝"];
+  const N = ITEMS.length;
+
+  // state[slot] = itemId currently in that slot. Item's correct slot === itemId.
+  let state = [];
+  let marked = new Set();   // slot indices the player believes are correct (locked)
+  let swaps = 0;
+  let solved = false;
+
+  const boardEl = document.getElementById("board");
+  const correctEl = document.getElementById("correctCount");
+  const swapEl = document.getElementById("swapCount");
+  const markEl = document.getElementById("markCount");
+  const bannerEl = document.getElementById("banner");
+
+  // Fisher-Yates shuffle into a derangement (no item in its own slot).
+  function makeDerangement() {
+    let arr;
+    do {
+      arr = [...Array(N).keys()];
+      for (let i = N - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+    } while (arr.some((item, slot) => item === slot));
+    return arr;
+  }
+
+  function correctCount() {
+    return state.reduce((acc, item, slot) => acc + (item === slot ? 1 : 0), 0);
+  }
+
+  function newGame() {
+    state = makeDerangement();
+    marked.clear();
+    cancelDrag();
+    swaps = 0;
+    solved = false;
+    bannerEl.classList.remove("show");
+    render();
+  }
+
+  function clearMarks() {
+    marked.clear();
+    render();
+  }
+
+  function toggleMark(slot) {
+    if (solved) return;
+    if (marked.has(slot)) marked.delete(slot);
+    else marked.add(slot);
+    render();
+  }
+
+  // ---- Drag-and-drop swapping (pointer events: mouse + touch) ----
+  let drag = null; // { from, ghost, pointerId, target }
+
+  function tileAtPoint(x, y) {
+    const el = document.elementFromPoint(x, y);
+    if (!el) return -1;
+    const tile = el.closest(".tile");
+    if (!tile || tile.parentElement !== boardEl) return -1;
+    return Array.prototype.indexOf.call(boardEl.children, tile);
+  }
+
+  function startDrag(slot, e) {
+    if (solved || marked.has(slot)) return;
+    const sourceTile = boardEl.children[slot];
+    const rect = sourceTile.getBoundingClientRect();
+
+    const ghost = document.createElement("div");
+    ghost.className = "drag-ghost";
+    ghost.style.width = rect.width + "px";
+    ghost.style.height = rect.height + "px";
+    ghost.style.fontSize = getComputedStyle(sourceTile).fontSize;
+    ghost.textContent = ITEMS[state[slot]];
+    document.body.appendChild(ghost);
+
+    drag = { from: slot, ghost, pointerId: e.pointerId, target: -1 };
+    sourceTile.classList.add("dragging");
+    moveGhost(e.clientX, e.clientY);
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  }
+
+  function moveGhost(x, y) {
+    drag.ghost.style.left = x + "px";
+    drag.ghost.style.top = y + "px";
+  }
+
+  function onPointerMove(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    e.preventDefault();
+    moveGhost(e.clientX, e.clientY);
+
+    const over = tileAtPoint(e.clientX, e.clientY);
+    if (over !== drag.target) {
+      if (drag.target >= 0) boardEl.children[drag.target].classList.remove("drop-target");
+      drag.target = over;
+      if (over >= 0 && over !== drag.from && !marked.has(over)) {
+        boardEl.children[over].classList.add("drop-target");
+      }
+    }
+  }
+
+  function onPointerUp(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const target = tileAtPoint(e.clientX, e.clientY);
+    const from = drag.from;
+    cancelDrag();
+    if (target >= 0 && target !== from && !marked.has(target)) {
+      doSwap(from, target);
+    }
+    render();
+  }
+
+  function cancelDrag() {
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
+    if (!drag) return;
+    if (drag.ghost) drag.ghost.remove();
+    drag = null;
+  }
+
+  let lastSwapped = [];
+  function doSwap(a, b) {
+    [state[a], state[b]] = [state[b], state[a]];
+    swaps++;
+    lastSwapped = [a, b];
+    if (correctCount() === N) {
+      solved = true;
+    }
+  }
+
+  function render() {
+    const tiles = boardEl.children;
+    if (tiles.length !== N) {
+      boardEl.innerHTML = "";
+      for (let i = 0; i < N; i++) {
+        const tile = document.createElement("div");
+        tile.className = "tile";
+        tile.innerHTML =
+          `<span class="slot-no"></span><span class="emoji"></span>` +
+          `<button class="mark-btn" title="Mark as correct">✓</button>`;
+        tile.addEventListener("pointerdown", (e) => {
+          if (e.button !== undefined && e.button !== 0) return; // primary button / touch only
+          startDrag(i, e);
+        });
+        const markBtn = tile.querySelector(".mark-btn");
+        markBtn.addEventListener("pointerdown", (e) => e.stopPropagation()); // don't start a drag
+        markBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleMark(i);
+        });
+        boardEl.appendChild(tile);
+      }
+    }
+
+    for (let i = 0; i < N; i++) {
+      const tile = boardEl.children[i];
+      tile.querySelector(".slot-no").textContent = i + 1;
+      tile.querySelector(".emoji").textContent = ITEMS[state[i]];
+      tile.classList.remove("dragging", "drop-target");
+      tile.classList.toggle("marked", marked.has(i));
+      tile.classList.toggle("just-swapped", lastSwapped.includes(i));
+    }
+    lastSwapped = [];
+
+    correctEl.textContent = correctCount();
+    swapEl.textContent = swaps;
+    markEl.textContent = marked.size;
+
+    if (solved) bannerEl.classList.add("show");
+  }
+
+  document.getElementById("newGameBtn").addEventListener("click", newGame);
+  document.getElementById("clearMarksBtn").addEventListener("click", clearMarks);
+
+  newGame();
+})();
+</script>
+</body>
+</html>
